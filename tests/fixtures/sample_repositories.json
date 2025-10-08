@@ -1,0 +1,35 @@
+[
+  {
+    "name": "repo1",
+    "full_name": "test-org/repo1",
+    "owner": {
+      "login": "test-org"
+    },
+    "archived": false,
+    "default_branch": "main",
+    "visibility": "public",
+    "has_dependency_graph": true
+  },
+  {
+    "name": "repo2",
+    "full_name": "test-org/repo2",
+    "owner": {
+      "login": "test-org"
+    },
+    "archived": false,
+    "default_branch": "main",
+    "visibility": "private",
+    "has_dependency_graph": true
+  },
+  {
+    "name": "archived-repo",
+    "full_name": "test-org/archived-repo",
+    "owner": {
+      "login": "test-org"
+    },
+    "archived": true,
+    "default_branch": "main",
+    "visibility": "public",
+    "has_dependency_graph": false
+  }
+]
