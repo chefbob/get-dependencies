@@ -1,8 +1,9 @@
 """SPDX SBOM parsing logic."""
 
 import logging
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
+from get_dependencies.license_fetcher import LicenseFetcher
 from get_dependencies.models import Dependency, License
 
 logger = logging.getLogger(__name__)
@@ -10,6 +11,15 @@ logger = logging.getLogger(__name__)
 
 class SBOMParser:
     """Parse SPDX SBOM JSON into Dependency objects."""
+
+    def __init__(self, enrich_licenses: bool = True) -> None:
+        """Initialize SBOM parser.
+
+        Args:
+            enrich_licenses: Whether to fetch missing licenses from registries
+        """
+        self.enrich_licenses = enrich_licenses
+        self.license_fetcher = LicenseFetcher() if enrich_licenses else None
 
     def parse_sbom(self, sbom_json: dict) -> Tuple[List[Dependency], List[Dependency]]:
         """Parse SBOM JSON into direct and transitive dependencies.
@@ -24,15 +34,25 @@ class SBOMParser:
             KeyError: If SBOM structure is invalid
             ValueError: If SBOM data cannot be parsed
         """
-        # Get root element (the repository itself)
-        root_id = sbom_json["documentDescribes"][0]
-
         # Parse all packages
         packages = sbom_json.get("packages", [])
-        package_map = {pkg["SPDXID"]: pkg for pkg in packages}
 
-        # Parse relationships to determine direct vs transitive
+        # Parse relationships to find root element
         relationships = sbom_json.get("relationships", [])
+
+        # Find root element (the repository itself) from DESCRIBES relationship
+        root_id = None
+        for rel in relationships:
+            if (rel.get("spdxElementId") == "SPDXRef-DOCUMENT"
+                and rel.get("relationshipType") == "DESCRIBES"):
+                root_id = rel.get("relatedSpdxElement")
+                break
+
+        if not root_id:
+            logger.warning("SBOM has no DESCRIBES relationship - no dependencies found")
+            return [], []
+
+        package_map = {pkg["SPDXID"]: pkg for pkg in packages}
 
         # Find direct dependencies (dependencies of root)
         direct_spdx_ids = set()
@@ -108,6 +128,13 @@ class SBOMParser:
 
         # Parse license
         license_obj = self._parse_license(package)
+
+        # Enrich license if unknown and enrichment is enabled
+        if license_obj.is_unknown and self.enrich_licenses and self.license_fetcher:
+            enriched_license = self.license_fetcher.fetch_license(ecosystem, name)
+            if enriched_license:
+                license_obj = enriched_license
+                logger.debug(f"Enriched license for {name}: {enriched_license.spdx_identifier}")
 
         return Dependency(
             name=name,

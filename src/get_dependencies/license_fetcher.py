@@ -1,0 +1,190 @@
+"""Fetch license information from package registries."""
+
+import logging
+from typing import Optional
+
+import requests
+
+from get_dependencies.models import License
+
+logger = logging.getLogger(__name__)
+
+
+class LicenseFetcher:
+    """Fetch license information from various package registries."""
+
+    def __init__(self, timeout: int = 10) -> None:
+        """Initialize license fetcher.
+
+        Args:
+            timeout: Request timeout in seconds
+        """
+        self.timeout = timeout
+        self.session = requests.Session()
+        self.session.headers.update({"User-Agent": "get-dependencies"})
+
+    def fetch_license(self, ecosystem: str, package_name: str) -> Optional[License]:
+        """Fetch license for a package from its registry.
+
+        Args:
+            ecosystem: Package ecosystem (npm, pypi, maven, etc.)
+            package_name: Package name
+
+        Returns:
+            License object or None if not found
+        """
+        try:
+            if ecosystem == "npm":
+                return self._fetch_npm_license(package_name)
+            elif ecosystem == "pypi":
+                return self._fetch_pypi_license(package_name)
+            elif ecosystem == "maven":
+                return self._fetch_maven_license(package_name)
+            elif ecosystem == "nuget":
+                return self._fetch_nuget_license(package_name)
+            elif ecosystem == "gem":
+                return self._fetch_rubygems_license(package_name)
+            elif ecosystem == "cargo":
+                return self._fetch_crates_license(package_name)
+            elif ecosystem == "go":
+                return self._fetch_go_license(package_name)
+            else:
+                logger.debug(f"No license fetcher for ecosystem: {ecosystem}")
+                return None
+        except Exception as e:
+            logger.debug(f"Failed to fetch license for {ecosystem}/{package_name}: {e}")
+            return None
+
+    def _fetch_npm_license(self, package_name: str) -> Optional[License]:
+        """Fetch license from npm registry."""
+        url = f"https://registry.npmjs.org/{package_name}"
+        response = self.session.get(url, timeout=self.timeout)
+        response.raise_for_status()
+
+        data = response.json()
+        latest_version = data.get("dist-tags", {}).get("latest")
+        if latest_version and "versions" in data:
+            version_data = data["versions"].get(latest_version, {})
+            license_info = version_data.get("license")
+
+            if isinstance(license_info, str):
+                return License(spdx_identifier=license_info)
+            elif isinstance(license_info, dict):
+                return License(spdx_identifier=license_info.get("type", "UNKNOWN"))
+
+        return None
+
+    def _fetch_pypi_license(self, package_name: str) -> Optional[License]:
+        """Fetch license from PyPI."""
+        url = f"https://pypi.org/pypi/{package_name}/json"
+        response = self.session.get(url, timeout=self.timeout)
+        response.raise_for_status()
+
+        data = response.json()
+        info = data.get("info", {})
+
+        # Try license field first
+        license_str = info.get("license")
+        if license_str and license_str.strip() and license_str not in ("UNKNOWN", ""):
+            return License(spdx_identifier=license_str.strip())
+
+        # Try classifiers
+        classifiers = info.get("classifiers", [])
+        for classifier in classifiers:
+            if classifier.startswith("License :: OSI Approved :: "):
+                license_name = classifier.replace("License :: OSI Approved :: ", "")
+                return License(spdx_identifier=self._normalize_license_name(license_name))
+
+        return None
+
+    def _fetch_maven_license(self, package_name: str) -> Optional[License]:
+        """Fetch license from Maven Central."""
+        # Maven packages are in format "group:artifact"
+        if ":" not in package_name:
+            return None
+
+        group_id, artifact_id = package_name.split(":", 1)
+        group_path = group_id.replace(".", "/")
+
+        # Try to get metadata
+        url = f"https://repo1.maven.org/maven2/{group_path}/{artifact_id}/maven-metadata.xml"
+        try:
+            response = self.session.get(url, timeout=self.timeout)
+            response.raise_for_status()
+            # For now, return None as parsing Maven POM requires XML parsing
+            # This is a placeholder for future enhancement
+            return None
+        except Exception:
+            return None
+
+    def _fetch_nuget_license(self, package_name: str) -> Optional[License]:
+        """Fetch license from NuGet."""
+        url = f"https://api.nuget.org/v3-flatcontainer/{package_name.lower()}/index.json"
+        response = self.session.get(url, timeout=self.timeout)
+        response.raise_for_status()
+
+        data = response.json()
+        versions = data.get("versions", [])
+        if versions:
+            # Get latest version's nuspec
+            latest = versions[-1]
+            nuspec_url = f"https://api.nuget.org/v3-flatcontainer/{package_name.lower()}/{latest}/{package_name.lower()}.nuspec"
+            # Placeholder - would need XML parsing
+            return None
+
+        return None
+
+    def _fetch_rubygems_license(self, package_name: str) -> Optional[License]:
+        """Fetch license from RubyGems."""
+        url = f"https://rubygems.org/api/v1/gems/{package_name}.json"
+        response = self.session.get(url, timeout=self.timeout)
+        response.raise_for_status()
+
+        data = response.json()
+        licenses = data.get("licenses")
+        if licenses and isinstance(licenses, list) and len(licenses) > 0:
+            return License(spdx_identifier=licenses[0])
+
+        return None
+
+    def _fetch_crates_license(self, package_name: str) -> Optional[License]:
+        """Fetch license from crates.io."""
+        url = f"https://crates.io/api/v1/crates/{package_name}"
+        response = self.session.get(url, timeout=self.timeout)
+        response.raise_for_status()
+
+        data = response.json()
+        crate = data.get("crate", {})
+        license_str = crate.get("license")
+        if license_str:
+            return License(spdx_identifier=license_str)
+
+        return None
+
+    def _fetch_go_license(self, package_name: str) -> Optional[License]:
+        """Fetch license from Go packages (pkg.go.dev)."""
+        # Go module license detection is complex and requires accessing
+        # the actual repository. For now, return None.
+        # Future enhancement: use pkg.go.dev API
+        return None
+
+    def _normalize_license_name(self, license_name: str) -> str:
+        """Normalize license name to SPDX identifier.
+
+        Args:
+            license_name: License name from classifier
+
+        Returns:
+            SPDX identifier
+        """
+        mappings = {
+            "MIT License": "MIT",
+            "Apache Software License": "Apache-2.0",
+            "BSD License": "BSD-3-Clause",
+            "GNU General Public License v3 (GPLv3)": "GPL-3.0",
+            "GNU General Public License v2 (GPLv2)": "GPL-2.0",
+            "Mozilla Public License 2.0 (MPL 2.0)": "MPL-2.0",
+            "ISC License (ISCL)": "ISC",
+        }
+
+        return mappings.get(license_name, license_name)

@@ -145,8 +145,9 @@ class GitHubClient:
     def _list_user_repositories(self, user: str) -> List[Repository]:
         """Internal: Fetch repositories from user account."""
         repositories = []
-        url = f"{self.base_url}/users/{user}/repos"
-        params = {"type": "all", "per_page": 100}
+        # Use /user/repos (authenticated user) to get private repos
+        url = f"{self.base_url}/user/repos"
+        params = {"visibility": "all", "affiliation": "owner,collaborator,organization_member", "per_page": 100}
 
         logger.info(f"Fetching repositories for user: {user}")
 
@@ -208,7 +209,9 @@ class GitHubClient:
             try:
                 response = self.session.get(url, timeout=30)
                 response.raise_for_status()
-                return response.json()
+                data = response.json()
+                # GitHub API wraps SBOM in {"sbom": {...}} structure
+                return data.get("sbom", data)
 
             except requests.exceptions.HTTPError as e:
                 if e.response.status_code == 503:
