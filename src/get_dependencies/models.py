@@ -68,8 +68,12 @@ class Dependency:
 
     @property
     def dependency_key(self) -> str:
-        """Generate unique identifier for this dependency."""
-        return f"{self.ecosystem}:{self.name}@{self.version}"
+        """Generate unique identifier for this dependency.
+
+        Uses ecosystem and name only (not version) to deduplicate packages
+        that appear with different version strings across repositories.
+        """
+        return f"{self.ecosystem}:{self.name}"
 
 
 @dataclass

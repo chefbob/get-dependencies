@@ -104,6 +104,13 @@ Examples:
     )
 
     parser.add_argument(
+        "--detailed",
+        "-d",
+        action="store_true",
+        help="Include all columns in Excel output (version, ecosystem, usage count, repositories)",
+    )
+
+    parser.add_argument(
         "--version",
         action="version",
         version="get-dependencies 0.1.0",
@@ -150,7 +157,7 @@ Examples:
 
         # Export to Excel
         exporter = ExcelExporter()
-        exporter.export_to_excel(scan_result, output_path)
+        exporter.export_to_excel(scan_result, output_path, detailed=args.detailed)
 
         # Print summary
         print("\n" + "=" * 60)

@@ -15,12 +15,13 @@ logger = logging.getLogger(__name__)
 class ExcelExporter:
     """Export scan results to Excel format."""
 
-    def export_to_excel(self, scan_result: ScanResult, output_path: str) -> None:
+    def export_to_excel(self, scan_result: ScanResult, output_path: str, detailed: bool = False) -> None:
         """Generate Excel file with dependency data.
 
         Args:
             scan_result: Scan results to export
             output_path: Path to output Excel file
+            detailed: If True, include all columns; if False, only show name and license
         """
         logger.info(f"Exporting results to Excel: {output_path}")
 
@@ -31,8 +32,8 @@ class ExcelExporter:
             wb.remove(wb["Sheet"])
 
         # Create sheets
-        self._create_direct_dependencies_sheet(wb, scan_result)
-        self._create_transitive_dependencies_sheet(wb, scan_result)
+        self._create_direct_dependencies_sheet(wb, scan_result, detailed)
+        self._create_transitive_dependencies_sheet(wb, scan_result, detailed)
         self._create_summary_sheet(wb, scan_result)
         self._create_errors_sheet(wb, scan_result)
 
@@ -40,12 +41,16 @@ class ExcelExporter:
         wb.save(output_path)
         logger.info(f"Excel export complete: {output_path}")
 
-    def _create_direct_dependencies_sheet(self, wb: Workbook, scan_result: ScanResult) -> None:
+    def _create_direct_dependencies_sheet(self, wb: Workbook, scan_result: ScanResult, detailed: bool = False) -> None:
         """Create Direct Dependencies sheet."""
         ws = wb.create_sheet("Direct Dependencies")
 
-        # Headers
-        headers = ["Package Name", "Version", "Ecosystem", "License", "Used By (Count)", "Repositories"]
+        # Headers - simple or detailed
+        if detailed:
+            headers = ["Package Name", "Version", "Ecosystem", "License", "Used By (Count)", "Repositories"]
+        else:
+            headers = ["Package Name", "License"]
+
         ws.append(headers)
 
         # Format headers
@@ -60,19 +65,25 @@ class ExcelExporter:
         ):
             dep = dep_usage.dependency
             license_name = dep.license.display_name if dep.license else "Unknown"
-            repos_list = ", ".join(sorted(dep_usage.repositories))
 
-            ws.append([
-                dep.name,
-                dep.version,
-                dep.ecosystem,
-                license_name,
-                dep_usage.usage_count,
-                repos_list,
-            ])
+            if detailed:
+                repos_list = ", ".join(sorted(dep_usage.repositories))
+                ws.append([
+                    dep.name,
+                    dep.version,
+                    dep.ecosystem,
+                    license_name,
+                    dep_usage.usage_count,
+                    repos_list,
+                ])
+            else:
+                ws.append([
+                    dep.name,
+                    license_name,
+                ])
 
-        # Auto-size columns
-        self._auto_size_columns(ws)
+        # Auto-size columns - only the columns we created
+        self._auto_size_columns(ws, len(headers))
 
         # Enable auto-filter
         ws.auto_filter.ref = ws.dimensions
@@ -81,13 +92,17 @@ class ExcelExporter:
         ws.freeze_panes = "A2"
 
     def _create_transitive_dependencies_sheet(
-        self, wb: Workbook, scan_result: ScanResult
+        self, wb: Workbook, scan_result: ScanResult, detailed: bool = False
     ) -> None:
         """Create Transitive Dependencies sheet."""
         ws = wb.create_sheet("Transitive Dependencies")
 
-        # Headers
-        headers = ["Package Name", "Version", "Ecosystem", "License", "Used By (Count)", "Repositories"]
+        # Headers - simple or detailed
+        if detailed:
+            headers = ["Package Name", "Version", "Ecosystem", "License", "Used By (Count)", "Repositories"]
+        else:
+            headers = ["Package Name", "License"]
+
         ws.append(headers)
 
         # Format headers
@@ -102,19 +117,25 @@ class ExcelExporter:
         ):
             dep = dep_usage.dependency
             license_name = dep.license.display_name if dep.license else "Unknown"
-            repos_list = ", ".join(sorted(dep_usage.repositories))
 
-            ws.append([
-                dep.name,
-                dep.version,
-                dep.ecosystem,
-                license_name,
-                dep_usage.usage_count,
-                repos_list,
-            ])
+            if detailed:
+                repos_list = ", ".join(sorted(dep_usage.repositories))
+                ws.append([
+                    dep.name,
+                    dep.version,
+                    dep.ecosystem,
+                    license_name,
+                    dep_usage.usage_count,
+                    repos_list,
+                ])
+            else:
+                ws.append([
+                    dep.name,
+                    license_name,
+                ])
 
-        # Auto-size columns
-        self._auto_size_columns(ws)
+        # Auto-size columns - only the columns we created
+        self._auto_size_columns(ws, len(headers))
 
         # Enable auto-filter
         ws.auto_filter.ref = ws.dimensions
@@ -153,8 +174,8 @@ class ExcelExporter:
             cell = ws.cell(row=row_num, column=1)
             cell.font = Font(bold=True, size=12)
 
-        # Auto-size columns
-        self._auto_size_columns(ws)
+        # Auto-size columns - summary has 2 columns
+        self._auto_size_columns(ws, 2)
 
     def _create_errors_sheet(self, wb: Workbook, scan_result: ScanResult) -> None:
         """Create Errors sheet with failed repositories."""
@@ -181,8 +202,8 @@ class ExcelExporter:
                 error.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
             ])
 
-        # Auto-size columns
-        self._auto_size_columns(ws)
+        # Auto-size columns - only the columns we created
+        self._auto_size_columns(ws, len(headers))
 
         # Enable auto-filter
         ws.auto_filter.ref = ws.dimensions
@@ -190,13 +211,26 @@ class ExcelExporter:
         # Freeze header row
         ws.freeze_panes = "A2"
 
-    def _auto_size_columns(self, ws) -> None:
-        """Auto-size all columns in worksheet."""
-        for column in ws.columns:
-            max_length = 0
-            column_letter = get_column_letter(column[0].column)
+    def _auto_size_columns(self, ws, num_columns: int) -> None:
+        """Auto-size specified number of columns in worksheet.
 
-            for cell in column:
+        Args:
+            ws: Worksheet to auto-size
+            num_columns: Number of columns to process (only columns that exist)
+        """
+        # First, clear all column dimensions to prevent unused columns from showing
+        # This ensures we only have columns that we explicitly set
+        for col_letter in list(ws.column_dimensions.keys()):
+            del ws.column_dimensions[col_letter]
+
+        # Now set widths only for the columns we actually use
+        for col_num in range(1, num_columns + 1):
+            max_length = 0
+            column_letter = get_column_letter(col_num)
+
+            # Check all rows in this column
+            for row_num in range(1, ws.max_row + 1):
+                cell = ws.cell(row=row_num, column=col_num)
                 if cell.value:
                     cell_length = len(str(cell.value))
                     max_length = max(max_length, cell_length)
