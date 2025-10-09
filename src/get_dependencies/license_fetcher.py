@@ -1,7 +1,6 @@
 """Fetch license information from package registries."""
 
 import logging
-import time
 from typing import Optional
 
 import requests
@@ -14,112 +13,19 @@ logger = logging.getLogger(__name__)
 class LicenseFetcher:
     """Fetch license information from various package registries."""
 
-    def __init__(self, timeout: int = 10, github_token: Optional[str] = None, rate_limiter=None) -> None:
+    def __init__(self, timeout: int = 10, github_token: Optional[str] = None) -> None:
         """Initialize license fetcher.
 
         Args:
             timeout: Request timeout in seconds
             github_token: GitHub token for API authentication (optional)
-            rate_limiter: Optional RateLimiter instance for GitHub API calls
         """
         self.timeout = timeout
         self.github_token = github_token
-        self.rate_limiter = rate_limiter
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": "get-dependencies"})
         if github_token:
             self.session.headers.update({"Authorization": f"token {github_token}"})
-
-    def _make_github_request(self, url: str, timeout: Optional[int] = None, max_retries: int = 3) -> requests.Response:
-        """Make a GitHub API request with rate limiting and retries.
-
-        Args:
-            url: Request URL
-            timeout: Request timeout in seconds (uses self.timeout if None)
-            max_retries: Maximum number of retries for 500 errors (default: 3)
-
-        Returns:
-            Response object
-
-        Raises:
-            requests.exceptions.HTTPError: If request fails after all retries
-        """
-        if timeout is None:
-            timeout = self.timeout
-
-        last_error = None
-
-        for attempt in range(max_retries):
-            try:
-                # Check rate limit before request if rate_limiter is available
-                if self.rate_limiter and "api.github.com" in url:
-                    try:
-                        rate_limit = self.rate_limiter.check_rate_limit()
-                        if self.rate_limiter.should_wait(rate_limit):
-                            logger.warning(f"Rate limit low ({rate_limit.remaining}/{rate_limit.limit}), waiting...")
-                            self.rate_limiter.wait_for_rate_limit(rate_limit)
-                    except Exception as e:
-                        logger.debug(f"Rate limit check failed: {e}")
-
-                response = self.session.get(url, timeout=timeout)
-
-                # Check for 500 errors and retry
-                if response.status_code >= 500 and response.status_code < 600:
-                    if attempt < max_retries - 1:
-                        wait_time = 10  # Wait 10 seconds
-                        logger.warning(
-                            f"Server error {response.status_code} for {url}, "
-                            f"retrying in {wait_time}s (attempt {attempt + 1}/{max_retries})"
-                        )
-                        time.sleep(wait_time)
-                        continue
-                    else:
-                        # Last attempt, let it raise
-                        response.raise_for_status()
-
-                # Check rate limit from response headers for GitHub API
-                if self.rate_limiter and "api.github.com" in url and response.status_code != 404:
-                    rate_status = self.rate_limiter.parse_rate_limit_from_headers(dict(response.headers))
-                    if rate_status and self.rate_limiter.should_wait(rate_status):
-                        logger.warning(
-                            f"Rate limit low after request ({rate_status.remaining}/{rate_status.limit}), waiting..."
-                        )
-                        self.rate_limiter.wait_for_rate_limit(rate_status)
-
-                return response
-
-            except requests.exceptions.HTTPError as e:
-                last_error = e
-                # If it's a 5xx error and we have retries left, continue
-                if e.response and e.response.status_code >= 500 and e.response.status_code < 600 and attempt < max_retries - 1:
-                    wait_time = 10
-                    logger.warning(
-                        f"Server error {e.response.status_code} for {url}, "
-                        f"retrying in {wait_time}s (attempt {attempt + 1}/{max_retries})"
-                    )
-                    time.sleep(wait_time)
-                    continue
-                else:
-                    raise
-
-            except requests.exceptions.RequestException as e:
-                last_error = e
-                # For network errors, retry with exponential backoff
-                if attempt < max_retries - 1:
-                    wait_time = min(2 ** attempt, 10)  # Cap at 10 seconds
-                    logger.warning(
-                        f"Request error for {url}: {e}, "
-                        f"retrying in {wait_time}s (attempt {attempt + 1}/{max_retries})"
-                    )
-                    time.sleep(wait_time)
-                    continue
-                else:
-                    raise
-
-        # Should not reach here, but just in case
-        if last_error:
-            raise last_error
-        raise RuntimeError(f"Failed to complete request to {url} after {max_retries} attempts")
 
     def fetch_license(self, ecosystem: str, package_name: str) -> Optional[License]:
         """Fetch license for a package from its registry.
@@ -289,7 +195,7 @@ class LicenseFetcher:
         """
         # GitHub Actions are repositories, so package_name is "owner/repo"
         url = f"https://api.github.com/repos/{package_name}"
-        response = self._make_github_request(url)
+        response = self.session.get(url, timeout=self.timeout)
         response.raise_for_status()
 
         data = response.json()

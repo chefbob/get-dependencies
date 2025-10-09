@@ -2,11 +2,12 @@
 
 import logging
 import time
-from typing import List, Optional
+from typing import List
 
 import requests
 
 from get_dependencies.models import Repository
+from get_dependencies.rate_limiter import RateLimiter
 
 logger = logging.getLogger(__name__)
 
@@ -14,13 +15,12 @@ logger = logging.getLogger(__name__)
 class GitHubClient:
     """Client for interacting with GitHub REST API."""
 
-    def __init__(self, token: str, base_url: str = "https://api.github.com", rate_limiter=None) -> None:
+    def __init__(self, token: str, base_url: str = "https://api.github.com") -> None:
         """Initialize GitHub client.
 
         Args:
             token: GitHub authentication token
             base_url: GitHub API base URL
-            rate_limiter: Optional RateLimiter instance for automatic rate limit handling
         """
         self.token = token
         self.base_url = base_url
@@ -31,97 +31,7 @@ class GitHubClient:
         }
         self.session = requests.Session()
         self.session.headers.update(self.headers)
-        self.rate_limiter = rate_limiter
-
-    def _make_request(self, url: str, params: Optional[dict] = None, timeout: int = 30, max_retries: int = 3) -> requests.Response:
-        """Make a GitHub API request with automatic rate limit handling and retries.
-
-        Args:
-            url: Request URL
-            params: Optional query parameters
-            timeout: Request timeout in seconds
-            max_retries: Maximum number of retries for 500 errors (default: 3)
-
-        Returns:
-            Response object
-
-        Raises:
-            requests.exceptions.HTTPError: If request fails after all retries
-        """
-        last_error = None
-
-        for attempt in range(max_retries):
-            try:
-                # Check rate limit before making request if rate_limiter is available
-                if self.rate_limiter:
-                    try:
-                        rate_limit = self.rate_limiter.check_rate_limit()
-                        if self.rate_limiter.should_wait(rate_limit):
-                            logger.warning(f"Rate limit low ({rate_limit.remaining}/{rate_limit.limit}), waiting...")
-                            self.rate_limiter.wait_for_rate_limit(rate_limit)
-                    except Exception as e:
-                        # Don't fail if rate limit check fails, just log and continue
-                        logger.debug(f"Rate limit check failed: {e}")
-
-                response = self.session.get(url, params=params, timeout=timeout)
-
-                # Check for 500 errors and retry
-                if response.status_code >= 500 and response.status_code < 600:
-                    if attempt < max_retries - 1:
-                        wait_time = 10  # Wait 10 seconds as requested
-                        logger.warning(
-                            f"Server error {response.status_code} for {url}, "
-                            f"retrying in {wait_time}s (attempt {attempt + 1}/{max_retries})"
-                        )
-                        time.sleep(wait_time)
-                        continue
-                    else:
-                        # Last attempt, let it raise
-                        response.raise_for_status()
-
-                # Check rate limit from response headers
-                if self.rate_limiter and response.status_code != 404:
-                    rate_status = self.rate_limiter.parse_rate_limit_from_headers(dict(response.headers))
-                    if rate_status and self.rate_limiter.should_wait(rate_status):
-                        logger.warning(
-                            f"Rate limit low after request ({rate_status.remaining}/{rate_status.limit}), waiting..."
-                        )
-                        self.rate_limiter.wait_for_rate_limit(rate_status)
-
-                return response
-
-            except requests.exceptions.HTTPError as e:
-                last_error = e
-                # If it's a 5xx error and we have retries left, continue
-                if e.response and e.response.status_code >= 500 and e.response.status_code < 600 and attempt < max_retries - 1:
-                    wait_time = 10
-                    logger.warning(
-                        f"Server error {e.response.status_code} for {url}, "
-                        f"retrying in {wait_time}s (attempt {attempt + 1}/{max_retries})"
-                    )
-                    time.sleep(wait_time)
-                    continue
-                else:
-                    raise
-
-            except requests.exceptions.RequestException as e:
-                last_error = e
-                # For network errors, retry with exponential backoff
-                if attempt < max_retries - 1:
-                    wait_time = min(2 ** attempt, 10)  # Cap at 10 seconds
-                    logger.warning(
-                        f"Request error for {url}: {e}, "
-                        f"retrying in {wait_time}s (attempt {attempt + 1}/{max_retries})"
-                    )
-                    time.sleep(wait_time)
-                    continue
-                else:
-                    raise
-
-        # Should not reach here, but just in case
-        if last_error:
-            raise last_error
-        raise RuntimeError(f"Failed to complete request to {url} after {max_retries} attempts")
+        self.rate_limiter = RateLimiter(token, base_url)
 
     def detect_account_type(self, account: str) -> str:
         """Detect if account is a user or organization.
@@ -138,7 +48,7 @@ class GitHubClient:
         # Try organization endpoint first
         try:
             url = f"{self.base_url}/orgs/{account}"
-            response = self._make_request(url)
+            response = self.session.get(url, timeout=30)
             response.raise_for_status()
             logger.debug(f"{account} is an organization")
             return "org"
@@ -147,7 +57,7 @@ class GitHubClient:
                 # Not an org, try user
                 try:
                     url = f"{self.base_url}/users/{account}"
-                    response = self._make_request(url)
+                    response = self.session.get(url, timeout=30)
                     response.raise_for_status()
                     logger.debug(f"{account} is a user")
                     return "user"
@@ -205,7 +115,7 @@ class GitHubClient:
         logger.info(f"Fetching repositories for organization: {org}")
 
         while url:
-            response = self._make_request(url, params=params)
+            response = self._make_request_with_rate_limit(url, params)
             response.raise_for_status()
 
             repos_data = response.json()
@@ -244,7 +154,7 @@ class GitHubClient:
         logger.info(f"Fetching repositories for user: {user}")
 
         while url:
-            response = self._make_request(url, params=params)
+            response = self._make_request_with_rate_limit(url, params)
             response.raise_for_status()
 
             repos_data = response.json()
@@ -279,38 +189,57 @@ class GitHubClient:
         logger.info(f"Found {len(repositories)} active repositories")
         return repositories
 
-    def fetch_sbom(self, owner: str, repo: str) -> dict:
+    def fetch_sbom(self, owner: str, repo: str, max_retries: int = 3) -> dict:
         """Fetch SBOM for a repository.
 
         Args:
             owner: Repository owner
             repo: Repository name
+            max_retries: Maximum number of retries for 503 errors
 
         Returns:
             SBOM JSON dictionary
 
         Raises:
-            requests.exceptions.HTTPError: For 403 (no dependency graph), 404 (not found), or 500 errors after retries
+            requests.exceptions.HTTPError: For 403 (no dependency graph), 404 (not found)
+            RuntimeError: If SBOM generation times out after retries
         """
         url = f"{self.base_url}/repos/{owner}/{repo}/dependency-graph/sbom"
         logger.debug(f"Fetching SBOM for {owner}/{repo}")
 
-        try:
-            # _make_request handles retries for 500 errors automatically
-            response = self._make_request(url, max_retries=3)
-            response.raise_for_status()
-            data = response.json()
-            # GitHub API wraps SBOM in {"sbom": {...}} structure
-            return data.get("sbom", data)
+        for attempt in range(max_retries):
+            try:
+                response = self._make_request_with_rate_limit(url)
+                response.raise_for_status()
+                data = response.json()
+                # GitHub API wraps SBOM in {"sbom": {...}} structure
+                return data.get("sbom", data)
 
-        except requests.exceptions.HTTPError as e:
-            if e.response and e.response.status_code == 403:
-                logger.warning(f"Dependency graph disabled for {owner}/{repo}")
-            elif e.response and e.response.status_code == 404:
-                logger.warning(f"Repository not found: {owner}/{repo}")
-            elif e.response and e.response.status_code >= 500:
-                logger.warning(f"Server error fetching SBOM for {owner}/{repo} after retries")
-            raise
+            except requests.exceptions.HTTPError as e:
+                if e.response.status_code == 503:
+                    # SBOM still generating, retry with backoff
+                    if attempt < max_retries - 1:
+                        wait_time = 2 ** (attempt + 1)
+                        logger.debug(
+                            f"SBOM generating for {owner}/{repo}, retrying in {wait_time}s"
+                        )
+                        time.sleep(wait_time)
+                        continue
+                    else:
+                        raise RuntimeError(
+                            f"SBOM generation timed out for {owner}/{repo}"
+                        ) from e
+                elif e.response.status_code == 403:
+                    logger.warning(f"Dependency graph disabled for {owner}/{repo}")
+                    raise
+                elif e.response.status_code == 404:
+                    logger.warning(f"Repository not found: {owner}/{repo}")
+                    raise
+                else:
+                    raise
+
+        # Should not reach here
+        raise RuntimeError(f"Failed to fetch SBOM for {owner}/{repo}")
 
     def _get_next_page_url(self, link_header: str) -> str:
         """Parse Link header to find next page URL.
@@ -335,3 +264,33 @@ class GitHubClient:
                     return url
 
         return ""
+
+    def _make_request_with_rate_limit(self, url: str, params: dict = None) -> requests.Response:
+        """Make request with rate limit handling."""
+        for attempt in range(3):
+            try:
+                response = self.session.get(url, params=params, timeout=30)
+                
+                # Check rate limit from headers
+                rate_limit = self.rate_limiter.parse_rate_limit_from_headers(response.headers)
+                if rate_limit and self.rate_limiter.should_wait(rate_limit):
+                    self.rate_limiter.wait_for_rate_limit(rate_limit)
+                
+                if response.status_code == 429:
+                    retry_after = int(response.headers.get('retry-after', 60))
+                    logger.warning(f"Rate limited. Waiting {retry_after}s")
+                    time.sleep(retry_after)
+                    continue
+                
+                if response.status_code >= 500 and attempt < 2:
+                    logger.warning(f"Server error {response.status_code}. Retrying in 5s (attempt {attempt + 1}/2)")
+                    time.sleep(10)
+                    continue
+                    
+                return response
+            except requests.exceptions.RequestException as e:
+                if attempt == 2:
+                    raise
+                self.rate_limiter.wait_with_backoff(attempt)
+        
+        raise requests.exceptions.HTTPError("Max retries exceeded")
