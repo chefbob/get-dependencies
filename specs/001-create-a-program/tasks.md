@@ -47,14 +47,16 @@ The generated Excel reports include:
    - Dependency counts (direct, transitive, total unique)
 
 2. **Direct Dependencies Sheet**
-   - Package name, version, ecosystem
+   - **Default mode**: Package name and license only (2 columns)
+   - **Detailed mode** (`--detailed`): Package name, version, ecosystem, license, usage count, repositories (6 columns)
    - SPDX license identifier (enriched from multiple sources)
-   - Usage count and repository list
    - Auto-filtered, sortable columns
+   - Deduplicated by package name and ecosystem
 
 3. **Transitive Dependencies Sheet**
    - Same format as Direct Dependencies
    - Shows dependencies pulled in indirectly
+   - Deduplicated by package name and ecosystem
 
 4. **Errors Sheet** (if failures occurred)
    - Failed repository names
@@ -62,6 +64,24 @@ The generated Excel reports include:
    - Timestamps for debugging
 
 ### 🔧 Recent Enhancements (2025-10-08)
+
+#### Simplified Excel Output with Deduplication
+- **Issue 1**: Duplicate dependencies appeared in reports due to version string variations (e.g., `^6.8.0` vs `6.8.0`)
+- **Solution**: Modified `dependency_key` to deduplicate by ecosystem and name only (ignoring version)
+- **Result**:
+  - Reduced direct dependencies from 118 to 99 (removed 19 duplicates)
+  - Reduced transitive dependencies from 1515 to 1269 (removed 246 duplicates)
+  - Cleaner, more accurate dependency inventory
+
+#### Excel Report Output Modes
+- **Issue 2**: Default reports had too many columns for quick license review
+- **Solution**: Added `--detailed` flag to control output columns
+- **Default mode**: Shows only Package Name and License (2 columns)
+- **Detailed mode** (`--detailed`): Shows all 6 columns (Package Name, Version, Ecosystem, License, Used By Count, Repositories)
+- **Result**:
+  - Simpler default reports (31KB vs 51KB for detailed)
+  - Clean Excel output with no empty columns
+  - Easy license scanning in default mode
 
 #### GitHub Actions License Support
 - **Issue**: GitHub Actions dependencies had no license information
@@ -84,25 +104,32 @@ The generated Excel reports include:
   - Parse LICENSE files for dual-licensed packages (Apache/BSD)
 - **Result**: All major packages now have license information
 
+#### Dependabot Configuration
+- **Added**: `.github/dependabot.yml` for automated dependency updates
+- **Monitors**: Python packages (pip) and GitHub Actions
+- **Schedule**: Weekly checks with automatic PR creation
+
 ### 📁 Project Structure
 
 ```
 get-dependencies/
 ├── src/get_dependencies/
 │   ├── __init__.py
-│   ├── cli.py                      # ✅ Command-line interface
-│   ├── models.py                   # ✅ Data models (Repository, Dependency, etc.)
+│   ├── cli.py                      # ✅ Command-line interface (with --detailed flag)
+│   ├── models.py                   # ✅ Data models (deduplication by name+ecosystem)
 │   ├── github_client.py            # ✅ GitHub API client
 │   ├── sbom_parser.py             # ✅ SPDX SBOM parser
 │   ├── license_fetcher.py         # ✅ License enrichment (8+ ecosystems)
 │   ├── dependency_aggregator.py   # ✅ Deduplication and aggregation
-│   ├── excel_exporter.py          # ✅ Excel report generator
+│   ├── excel_exporter.py          # ✅ Excel report generator (2 or 6 columns)
 │   ├── repository_scanner.py      # ✅ Orchestration and scanning
 │   └── rate_limiter.py            # ✅ Rate limit management
 ├── tests/
 │   ├── unit/                      # ✅ Unit tests
 │   ├── integration/               # Partial coverage
 │   └── fixtures/                  # ✅ Test data
+├── .github/
+│   └── dependabot.yml             # ✅ Automated dependency updates
 ├── requirements.txt               # ✅ Production dependencies
 ├── requirements-dev.txt           # ✅ Development dependencies
 ├── pyproject.toml                 # ✅ Project configuration
@@ -142,7 +169,7 @@ python3 -m get_dependencies.cli ACCOUNT_NAME \
 ```
 python3 -m get_dependencies.cli [-h] [--token TOKEN] [--output OUTPUT]
                                 [--concurrency CONCURRENCY] [--verbose]
-                                [--quiet] [--version]
+                                [--quiet] [--detailed] [--version]
                                 account
 
 positional arguments:
@@ -154,6 +181,7 @@ options:
   --concurrency N       Number of concurrent scans (default: 10)
   --verbose, -v         Enable debug logging
   --quiet, -q           Suppress progress output
+  --detailed, -d        Include all columns in Excel output (default: name + license only)
   --version             Show version
 ```
 
