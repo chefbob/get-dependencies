@@ -13,15 +13,19 @@ logger = logging.getLogger(__name__)
 class LicenseFetcher:
     """Fetch license information from various package registries."""
 
-    def __init__(self, timeout: int = 10) -> None:
+    def __init__(self, timeout: int = 10, github_token: Optional[str] = None) -> None:
         """Initialize license fetcher.
 
         Args:
             timeout: Request timeout in seconds
+            github_token: GitHub token for API authentication (optional)
         """
         self.timeout = timeout
+        self.github_token = github_token
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": "get-dependencies"})
+        if github_token:
+            self.session.headers.update({"Authorization": f"token {github_token}"})
 
     def fetch_license(self, ecosystem: str, package_name: str) -> Optional[License]:
         """Fetch license for a package from its registry.
@@ -48,6 +52,8 @@ class LicenseFetcher:
                 return self._fetch_crates_license(package_name)
             elif ecosystem == "go":
                 return self._fetch_go_license(package_name)
+            elif ecosystem == "githubactions":
+                return self._fetch_github_actions_license(package_name)
             else:
                 logger.debug(f"No license fetcher for ecosystem: {ecosystem}")
                 return None
@@ -166,6 +172,30 @@ class LicenseFetcher:
         # Go module license detection is complex and requires accessing
         # the actual repository. For now, return None.
         # Future enhancement: use pkg.go.dev API
+        return None
+
+    def _fetch_github_actions_license(self, package_name: str) -> Optional[License]:
+        """Fetch license from GitHub Actions (GitHub repository).
+
+        Args:
+            package_name: GitHub action name in format "owner/repo"
+
+        Returns:
+            License object or None if not found
+        """
+        # GitHub Actions are repositories, so package_name is "owner/repo"
+        url = f"https://api.github.com/repos/{package_name}"
+        response = self.session.get(url, timeout=self.timeout)
+        response.raise_for_status()
+
+        data = response.json()
+        license_info = data.get("license")
+
+        if license_info and isinstance(license_info, dict):
+            spdx_id = license_info.get("spdx_id")
+            if spdx_id and spdx_id != "NOASSERTION":
+                return License(spdx_identifier=spdx_id)
+
         return None
 
     def _normalize_license_name(self, license_name: str) -> str:

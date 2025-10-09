@@ -33,7 +33,7 @@ class RepositoryScanner:
         self.github_client = github_client
         self.rate_limiter = rate_limiter
         self.concurrency = concurrency
-        self.sbom_parser = SBOMParser()
+        self.sbom_parser = SBOMParser(github_token=github_client.token)
         self.aggregator = DependencyAggregator()
 
     def scan_organization(self, org: str) -> ScanResult:
