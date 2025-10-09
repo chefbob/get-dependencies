@@ -12,15 +12,19 @@ logger = logging.getLogger(__name__)
 class SBOMParser:
     """Parse SPDX SBOM JSON into Dependency objects."""
 
-    def __init__(self, enrich_licenses: bool = True, github_token: Optional[str] = None) -> None:
+    def __init__(self, enrich_licenses: bool = True, github_token: Optional[str] = None, rate_limiter=None) -> None:
         """Initialize SBOM parser.
 
         Args:
             enrich_licenses: Whether to fetch missing licenses from registries
             github_token: GitHub token for GitHub Actions license fetching (optional)
+            rate_limiter: Optional RateLimiter instance for GitHub API calls
         """
         self.enrich_licenses = enrich_licenses
-        self.license_fetcher = LicenseFetcher(github_token=github_token) if enrich_licenses else None
+        self.license_fetcher = LicenseFetcher(
+            github_token=github_token,
+            rate_limiter=rate_limiter
+        ) if enrich_licenses else None
 
     def parse_sbom(self, sbom_json: dict) -> Tuple[List[Dependency], List[Dependency]]:
         """Parse SBOM JSON into direct and transitive dependencies.

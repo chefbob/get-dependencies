@@ -144,8 +144,8 @@ Examples:
 
     try:
         # Initialize components
-        github_client = GitHubClient(token=args.token)
         rate_limiter = RateLimiter(token=args.token)
+        github_client = GitHubClient(token=args.token, rate_limiter=rate_limiter)
         scanner = RepositoryScanner(
             github_client=github_client,
             rate_limiter=rate_limiter,

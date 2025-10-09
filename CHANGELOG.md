@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Improved rate limiting** - Now enforced on every GitHub API call instead of once per repository
+  - Added rate limit checking before and after each API request
+  - GitHubClient._make_request() now handles rate limiting automatically
+  - LicenseFetcher._make_github_request() now handles rate limiting for license fetches
+  - Prevents rate limit exhaustion even with high concurrency settings
+
+- **Added retry logic for server errors** - Automatically retry failed requests
+  - 500-level errors (500, 502, 503, 504) now retry up to 3 times with 10-second pauses
+  - Network errors retry with exponential backoff (capped at 10 seconds)
+  - Applies to all GitHub API calls in GitHubClient and LicenseFetcher
+  - Error classification updated to recognize "server_error" type
+
+### Changed
+- GitHubClient now accepts optional `rate_limiter` parameter
+- LicenseFetcher now accepts optional `rate_limiter` parameter
+- SBOMParser now accepts optional `rate_limiter` parameter and passes it to LicenseFetcher
+- fetch_sbom() simplified - retry logic now handled by _make_request()
+- README updated to include `PYTHONPATH=src` in all usage examples
+- README updated to document the `--detailed` flag
+
 ## [0.1.0] - 2025-10-08
 
 ### Added

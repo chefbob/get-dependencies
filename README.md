@@ -114,22 +114,24 @@ Replace `ghp_your_token_here` with your actual token.
 Scan a GitHub account (organization or user):
 
 ```bash
-python3 -m get_dependencies.cli ACCOUNT_NAME
+PYTHONPATH=src python3 -m get_dependencies.cli ACCOUNT_NAME
 ```
 
 Replace `ACCOUNT_NAME` with the GitHub username or organization name you want to scan.
 
 **Example:**
 ```bash
-python3 -m get_dependencies.cli microsoft
+PYTHONPATH=src python3 -m get_dependencies.cli microsoft
 ```
 
 This will create a file named `microsoft-dependencies-2025-10-08.xlsx` (with today's date).
 
+**Note:** The `PYTHONPATH=src` prefix is required to ensure Python can find the module. If you prefer not to use this prefix, you can install the package in development mode: `pip install -e .`
+
 ### Specify Output File
 
 ```bash
-python3 -m get_dependencies.cli ACCOUNT_NAME --output my-report.xlsx
+PYTHONPATH=src python3 -m get_dependencies.cli ACCOUNT_NAME --output my-report.xlsx
 ```
 
 ### Pass Token via Command Line
@@ -137,7 +139,7 @@ python3 -m get_dependencies.cli ACCOUNT_NAME --output my-report.xlsx
 If you haven't set the environment variable:
 
 ```bash
-python3 -m get_dependencies.cli ACCOUNT_NAME --token ghp_your_token_here
+PYTHONPATH=src python3 -m get_dependencies.cli ACCOUNT_NAME --token ghp_your_token_here
 ```
 
 ### Adjust Concurrency
@@ -145,7 +147,7 @@ python3 -m get_dependencies.cli ACCOUNT_NAME --token ghp_your_token_here
 Control how many repositories are scanned simultaneously (default is 10):
 
 ```bash
-python3 -m get_dependencies.cli ACCOUNT_NAME --concurrency 5
+PYTHONPATH=src python3 -m get_dependencies.cli ACCOUNT_NAME --concurrency 5
 ```
 
 ### Verbose Output
@@ -153,7 +155,7 @@ python3 -m get_dependencies.cli ACCOUNT_NAME --concurrency 5
 See detailed logging information:
 
 ```bash
-python3 -m get_dependencies.cli ACCOUNT_NAME --verbose
+PYTHONPATH=src python3 -m get_dependencies.cli ACCOUNT_NAME --verbose
 ```
 
 ### Quiet Mode
@@ -161,8 +163,18 @@ python3 -m get_dependencies.cli ACCOUNT_NAME --verbose
 Show only errors:
 
 ```bash
-python3 -m get_dependencies.cli ACCOUNT_NAME --quiet
+PYTHONPATH=src python3 -m get_dependencies.cli ACCOUNT_NAME --quiet
 ```
+
+### Detailed Output
+
+Include all columns in the Excel output (version, ecosystem, usage count, repositories):
+
+```bash
+PYTHONPATH=src python3 -m get_dependencies.cli ACCOUNT_NAME --detailed
+```
+
+By default, the output includes simplified columns. Use the `--detailed` (or `-d`) flag to include all available information.
 
 ## Understanding the Output
 
@@ -217,7 +229,10 @@ The tool enriches license information using multiple sources:
 
 ### "ModuleNotFoundError: No module named 'get_dependencies'"
 
-Make sure you're running the command from the project root directory and your virtual environment is activated.
+Make sure you:
+1. Are running the command from the project root directory
+2. Have your virtual environment activated
+3. Include `PYTHONPATH=src` before the command, or install the package with `pip install -e .`
 
 ### "GitHub token is required"
 
@@ -250,10 +265,10 @@ deactivate
 ## Full Command Reference
 
 ```
-python3 -m get_dependencies.cli [-h] [--token TOKEN] [--output OUTPUT]
-                                [--concurrency CONCURRENCY] [--verbose]
-                                [--quiet] [--version]
-                                account
+PYTHONPATH=src python3 -m get_dependencies.cli [-h] [--token TOKEN] [--output OUTPUT]
+                                                [--concurrency CONCURRENCY] [--verbose]
+                                                [--quiet] [--detailed] [--version]
+                                                account
 
 Scan GitHub account (user or organization) for dependency inventory
 
@@ -269,6 +284,7 @@ options:
                         Number of concurrent repository scans (default: 10)
   --verbose, -v         Enable verbose logging
   --quiet, -q           Suppress progress output, show only errors
+  --detailed, -d        Include all columns in Excel output (version, ecosystem, usage count, repositories)
   --version             show program's version number and exit
 ```
 

@@ -33,7 +33,7 @@ class RepositoryScanner:
         self.github_client = github_client
         self.rate_limiter = rate_limiter
         self.concurrency = concurrency
-        self.sbom_parser = SBOMParser(github_token=github_client.token)
+        self.sbom_parser = SBOMParser(github_token=github_client.token, rate_limiter=rate_limiter)
         self.aggregator = DependencyAggregator()
 
     def scan_organization(self, org: str) -> ScanResult:
@@ -134,11 +134,7 @@ class RepositoryScanner:
         Raises:
             Exception: If scan fails
         """
-        # Check rate limit before scanning
-        rate_limit = self.rate_limiter.check_rate_limit()
-        if self.rate_limiter.should_wait(rate_limit):
-            logger.warning("Rate limit threshold reached, waiting...")
-            self.rate_limiter.wait_for_rate_limit(rate_limit)
+        # Rate limiting is now handled automatically by GitHubClient and LicenseFetcher
 
         # Fetch SBOM
         sbom_json = self.github_client.fetch_sbom(repo.owner, repo.name)
@@ -163,7 +159,9 @@ class RepositoryScanner:
             return "permission_denied"
         elif "404" in error_message or "not found" in error_message:
             return "not_found"
-        elif "503" in error_message or "timed out" in error_message:
+        elif "500" in error_message or "502" in error_message or "503" in error_message or "504" in error_message:
+            return "server_error"
+        elif "timed out" in error_message:
             return "no_sbom"
         elif "rate limit" in error_message:
             return "rate_limit"
