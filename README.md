@@ -7,72 +7,253 @@ GitHub account dependency scanner and inventory tool.
 - Scan all repositories in a GitHub account (organization or user)
 - Auto-detect account type (user vs organization)
 - Extract direct and transitive dependencies using GitHub's SBOM API
+- Enrich license information from package registries and GitHub repositories
+- Support for multiple ecosystems: npm, PyPI, Maven, NuGet, RubyGems, Cargo, Go, and GitHub Actions
 - Generate Excel reports with dependency details, versions, and licenses
 - Track which repositories use each dependency
 - Automatic rate limit handling
 - Concurrent scanning for faster execution
 
-## Installation
+## Requirements
+
+- Python 3.11 or higher
+- A GitHub Personal Access Token
+- Internet connection
+
+## Step-by-Step Installation Guide
+
+### Step 1: Check Python Version
+
+First, verify you have Python 3.11 or higher installed:
 
 ```bash
-# Clone repository
-git clone https://github.com/your-org/get-dependencies.git
-cd get-dependencies
+python3 --version
+```
 
-# Install dependencies
+If you don't have Python 3.11+, download it from [python.org](https://www.python.org/downloads/).
+
+### Step 2: Clone or Download the Repository
+
+```bash
+# Clone the repository
+git clone https://github.com/chefbob/get-dependencies.git
+cd get-dependencies
+```
+
+Or download the ZIP file from GitHub and extract it, then navigate to that directory in your terminal.
+
+### Step 3: Create a Virtual Environment
+
+Creating a virtual environment keeps the dependencies isolated from your system Python:
+
+**On macOS/Linux:**
+```bash
+python3 -m venv venv
+source venv/bin/activate
+```
+
+**On Windows:**
+```bash
+python -m venv venv
+venv\Scripts\activate
+```
+
+You should see `(venv)` appear at the start of your command prompt, indicating the virtual environment is active.
+
+### Step 4: Install Dependencies
+
+With the virtual environment activated, install the required packages:
+
+```bash
 pip install -r requirements.txt
 ```
 
-## Quick Start
+This will install:
+- `requests` - for making API calls
+- `openpyxl` - for creating Excel files
+- `python-dotenv` - for loading environment variables
 
-```bash
-# Set your GitHub token
-export GITHUB_TOKEN="your_github_token_here"
+### Step 5: Create a GitHub Personal Access Token
 
-# Scan an organization
-python3 -m get_dependencies.cli my-organization
+1. Go to [GitHub Settings > Developer settings > Personal access tokens > Tokens (classic)](https://github.com/settings/tokens)
+2. Click "Generate new token" → "Generate new token (classic)"
+3. Give it a descriptive name (e.g., "dependency-scanner")
+4. Select the following scopes:
+   - ✅ `repo` (all repo permissions)
+   - ✅ `read:org` (read organization data)
+5. Click "Generate token" at the bottom
+6. **Copy the token** - you won't be able to see it again!
 
-# Scan a user account
-python3 -m get_dependencies.cli my-username
+### Step 6: Set Up Your GitHub Token
 
-# Or with custom output path
-python3 -m get_dependencies.cli my-account --output my-report.xlsx
-```
+**Option A: Using environment variable (recommended for single use):**
 
-## Authentication
-
-Create a GitHub Personal Access Token with the following permissions:
-- `repo` (all)
-- `read:org`
-
-Set the token as an environment variable:
+**On macOS/Linux:**
 ```bash
 export GITHUB_TOKEN="ghp_your_token_here"
 ```
 
-## Output
+**On Windows:**
+```bash
+set GITHUB_TOKEN=ghp_your_token_here
+```
 
-The tool generates an Excel file with four sheets:
+**Option B: Using .env file (recommended for repeated use):**
 
-1. **Summary**: Scan statistics and overview
-2. **Direct Dependencies**: Dependencies directly used by repositories
-3. **Transitive Dependencies**: Dependencies pulled in by other dependencies
-4. **Errors**: Any repositories that failed to scan
+Create a file named `.env` in the project directory:
+```bash
+echo "GITHUB_TOKEN=ghp_your_token_here" > .env
+```
 
-Each dependency row shows:
-- Package name and version
-- Ecosystem (npm, pypi, maven, etc.)
-- License information
-- Number of repositories using it
-- List of repositories
+Replace `ghp_your_token_here` with your actual token.
 
 ## Usage
 
+### Basic Usage
+
+Scan a GitHub account (organization or user):
+
+```bash
+python3 -m get_dependencies.cli ACCOUNT_NAME
 ```
-usage: get-dependencies [-h] [--token TOKEN] [--output OUTPUT]
-                        [--concurrency CONCURRENCY] [--verbose] [--quiet]
-                        [--version]
-                        account
+
+Replace `ACCOUNT_NAME` with the GitHub username or organization name you want to scan.
+
+**Example:**
+```bash
+python3 -m get_dependencies.cli microsoft
+```
+
+This will create a file named `microsoft-dependencies-2025-10-08.xlsx` (with today's date).
+
+### Specify Output File
+
+```bash
+python3 -m get_dependencies.cli ACCOUNT_NAME --output my-report.xlsx
+```
+
+### Pass Token via Command Line
+
+If you haven't set the environment variable:
+
+```bash
+python3 -m get_dependencies.cli ACCOUNT_NAME --token ghp_your_token_here
+```
+
+### Adjust Concurrency
+
+Control how many repositories are scanned simultaneously (default is 10):
+
+```bash
+python3 -m get_dependencies.cli ACCOUNT_NAME --concurrency 5
+```
+
+### Verbose Output
+
+See detailed logging information:
+
+```bash
+python3 -m get_dependencies.cli ACCOUNT_NAME --verbose
+```
+
+### Quiet Mode
+
+Show only errors:
+
+```bash
+python3 -m get_dependencies.cli ACCOUNT_NAME --quiet
+```
+
+## Understanding the Output
+
+The tool generates an Excel file with four sheets:
+
+### 1. Summary Sheet
+- Organization/account name
+- Scan date and time
+- Total repositories scanned
+- Success/failure statistics
+- Total unique dependencies
+
+### 2. Direct Dependencies Sheet
+- **Package Name**: Name of the dependency
+- **Version**: Version number (or "unknown" if not specified)
+- **Ecosystem**: npm, pypi, githubactions, maven, etc.
+- **License**: SPDX license identifier (e.g., MIT, Apache-2.0, BSD-3-Clause)
+- **Used By (Count)**: Number of repositories using this dependency
+- **Repositories**: Comma-separated list of repositories
+
+### 3. Transitive Dependencies Sheet
+Same format as Direct Dependencies, but for dependencies that are pulled in indirectly by other dependencies.
+
+### 4. Errors Sheet (if any failures occurred)
+- Repository name
+- Error type (e.g., "not_found", "no_sbom")
+- Error message
+- Timestamp
+
+## Supported Ecosystems
+
+The tool automatically detects and enriches license information for:
+
+- **npm** - Node.js/JavaScript packages
+- **pypi** - Python packages
+- **maven** - Java packages
+- **nuget** - .NET packages
+- **gem** - Ruby packages
+- **cargo** - Rust packages
+- **go** - Go modules
+- **githubactions** - GitHub Actions workflows
+
+## License Information
+
+The tool enriches license information using multiple sources:
+1. GitHub SBOM (Software Bill of Materials)
+2. Package registry APIs (npm, PyPI, etc.)
+3. GitHub repository license detection
+4. LICENSE file parsing for dual-licensed packages
+
+## Troubleshooting
+
+### "ModuleNotFoundError: No module named 'get_dependencies'"
+
+Make sure you're running the command from the project root directory and your virtual environment is activated.
+
+### "GitHub token is required"
+
+Set the `GITHUB_TOKEN` environment variable or use the `--token` flag.
+
+### "Repository not found" or "404" errors
+
+Some repositories may:
+- Be private (token needs appropriate access)
+- Not have dependency graph enabled
+- Not have any dependencies
+- Be archived or deleted
+
+These are normal and will be listed in the Errors sheet.
+
+### Rate limit warnings
+
+If you're scanning a large organization, you might hit GitHub's rate limits. The tool will automatically wait and retry. You can:
+- Reduce concurrency: `--concurrency 5`
+- Wait for rate limits to reset (they reset hourly)
+
+## Deactivating the Virtual Environment
+
+When you're done, deactivate the virtual environment:
+
+```bash
+deactivate
+```
+
+## Full Command Reference
+
+```
+python3 -m get_dependencies.cli [-h] [--token TOKEN] [--output OUTPUT]
+                                [--concurrency CONCURRENCY] [--verbose]
+                                [--quiet] [--version]
+                                account
 
 Scan GitHub account (user or organization) for dependency inventory
 
@@ -93,32 +274,49 @@ options:
 
 ## Development
 
+If you want to contribute or modify the code:
+
+### Install Development Dependencies
+
 ```bash
-# Install development dependencies
 pip install -r requirements-dev.txt
-
-# Run tests
-PYTHONPATH=src python3 -m pytest
-
-# Run tests with coverage
-PYTHONPATH=src python3 -m pytest --cov=get_dependencies
-
-# Format code
-black src/ tests/
-
-# Lint code
-ruff check src/ tests/
-
-# Type check
-mypy src/
 ```
 
-## Requirements
+### Run Tests
 
-- Python 3.11+
-- GitHub authentication token
-- Organization must have dependency graph enabled on repositories
+```bash
+PYTHONPATH=src python3 -m pytest
+```
+
+### Run Tests with Coverage
+
+```bash
+PYTHONPATH=src python3 -m pytest --cov=get_dependencies
+```
+
+### Format Code
+
+```bash
+black src/ tests/
+```
+
+### Lint Code
+
+```bash
+ruff check src/ tests/
+```
+
+### Type Check
+
+```bash
+mypy src/
+```
 
 ## License
 
 MIT
+
+## Support
+
+For issues, questions, or contributions, please visit:
+https://github.com/chefbob/get-dependencies
